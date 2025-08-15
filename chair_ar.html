@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>椅子AR - 香氛體驗</title>
+    
+    <!-- A-Frame AR.js -->
+    <script src="https://aframe.io/releases/1.4.0/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js/aframe/build/aframe-ar.js"></script>
+    
+    <!-- TensorFlow.js 和 COCO-SSD 模型 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+    
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Microsoft JhengHei', Arial, sans-serif;
+        }
+        
+        #arjs-video {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: -1;
+        }
+        
+        #canvas-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+        
+        #info-panel {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 14px;
+            z-index: 1000;
+            max-width: 300px;
+        }
+        
+        #status {
+            margin-bottom: 10px;
+            padding: 5px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 5px;
+        }
+        
+        .control-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            border-radius: 25px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        
+        .control-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+        
+        .control-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        #controls {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            z-index: 1000;
+        }
+        
+        #chair-indicator {
+            position: absolute;
+            border: 3px solid #00ff00;
+            background: rgba(0, 255, 0, 0.1);
+            pointer-events: none;
+            transition: all 0.3s ease;
+            display: none;
+        }
+        
+        .detection-label {
+            position: absolute;
+            background: rgba(0, 255, 0, 0.9);
+            color: white;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        
+        #loading {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            z-index: 2000;
+        }
+        
+        .spinner {
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top: 3px solid white;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        #ar-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+        }
+        
+        .incense-counter {
+            background: rgba(139, 69, 19, 0.9);
+            color: white;
+            padding: 10px;
+            border-radius: 10px;
+            margin-top: 10px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">
+        <h2>載入中...</h2>
+        <div class="spinner"></div>
+        <p>正在載入物體偵測模型</p>
+    </div>
+    
+    <video id="arjs-video" autoplay playsinline></video>
+    <canvas id="canvas-overlay"></canvas>
+    
+    <div id="chair-indicator"></div>
+    
+    <div id="info-panel">
+        <h3>🪑 椅子AR香氛體驗</h3>
+        <div id="status">初始化中...</div>
+        <div class="instructions">
+            <p>📱 對準椅子</p>
+            <p>👆 點擊綠框放置香</p>
+            <p>🎯 可放置多個香</p>
+        </div>
+        <div class="incense-counter">
+            已放置: <span id="incense-count">0</span> 支香
+        </div>
+    </div>
+    
+    <div id="controls">
+        <button class="control-btn" id="startBtn" onclick="startAR()">開始AR體驗</button>
+        <button class="control-btn" id="clearBtn" onclick="clearIncense()" style="display:none;">清除所有香</button>
+    </div>
+    
+    <!-- A-Frame AR場景 -->
+    <div id="ar-container" style="display:none;">
+        <a-scene
+            embedded
+            arjs="sourceType: webcam; debugUIEnabled: false; detectionMode: mono_and_matrix; matrixCodeType: 3x3;"
+            vr-mode-ui="enabled: false"
+            renderer="logarithmicDepthBuffer: true; precision: medium;"
+        >
+            <a-assets>
+                <!-- 香的3D模型定義 -->
+                <a-asset-item id="incense-model">
+                    <!-- 使用程序化生成的香模型 -->
+                </a-asset-item>
+            </a-assets>
+            
+            <a-camera position="0 0 0"></a-camera>
+        </a-scene>
+    </div>
+    
+    <script>
+        let model = null;
+        let video = null;
+        let canvas = null;
+        let ctx = null;
+        let detectedChairs = [];
+        let incensePositions = [];
+        let incenseCount = 0;
+        let isDetecting = false;
+        let arStarted = false;
+        
+        // 初始化
+        async function init() {
+            try {
+                // 載入COCO-SSD模型
+                updateStatus('載入物體偵測模型...');
+                model = await cocoSsd.load();
+                
+                // 設置視頻和畫布
+                video = document.getElementById('arjs-video');
+                canvas = document.getElementById('canvas-overlay');
+                ctx = canvas.getContext('2d');
+                
+                // 獲取相機權限
+                updateStatus('請求相機權限...');
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { 
+                        facingMode: 'environment',
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    }
+                });
+                
+                video.srcObject = stream;
+                
+                // 等待視頻載入
+                video.onloadedmetadata = () => {
+                    video.play();
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    updateStatus('準備就緒！點擊開始');
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('startBtn').disabled = false;
+                };
+                
+            } catch (error) {
+                console.error('初始化失敗:', error);
+                updateStatus('錯誤: ' + error.message);
+                document.getElementById('loading').innerHTML = `
+                    <h2>❌ 初始化失敗</h2>
+                    <p>${error.message}</p>
+                    <p>請確保允許相機權限</p>
+                `;
+            }
+        }
+        
+        // 開始AR體驗
+        async function startAR() {
+            if (!model || !video) return;
+            
+            arStarted = true;
+            isDetecting = true;
+            document.getElementById('startBtn').style.display = 'none';
+            document.getElementById('clearBtn').style.display = 'inline-block';
+            updateStatus('正在偵測椅子...');
+            
+            // 開始偵測循環
+            detectObjects();
+            
+            // 添加點擊事件
+            canvas.addEventListener('click', handleCanvasClick);
+        }
+        
+        // 物體偵測
+        async function detectObjects() {
+            if (!isDetecting) return;
+            
+            try {
+                // 執行偵測
+                const predictions = await model.detect(video);
+                
+                // 清除畫布
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                
+                // 重置椅子列表
+                detectedChairs = [];
+                
+                // 處理偵測結果
+                predictions.forEach(prediction => {
+                    if (prediction.class === 'chair' && prediction.score > 0.5) {
+                        detectedChairs.push(prediction);
+                        drawChairBox(prediction);
+                    }
+                });
+                
+                // 更新狀態
+                if (detectedChairs.length > 0) {
+                    updateStatus(`偵測到 ${detectedChairs.length} 張椅子`);
+                } else {
+                    updateStatus('搜尋椅子中...');
+                }
+                
+                // 繪製已放置的香
+                drawIncense();
+                
+            } catch (error) {
+                console.error('偵測錯誤:', error);
+            }
+            
+            // 繼續偵測
+            requestAnimationFrame(detectObjects);
+        }
+        
+        // 繪製椅子邊界框
+        function drawChairBox(prediction) {
+            const [x, y, width, height] = prediction.bbox;
+            
+            // 繪製邊框
+            ctx.strokeStyle = '#00ff00';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x, y, width, height);
+            
+            // 繪製半透明填充
+            ctx.fillStyle = 'rgba(0, 255, 0, 0.1)';
+            ctx.fillRect(x, y, width, height);
+            
+            // 繪製標籤
+            ctx.fillStyle = 'rgba(0, 255, 0, 0.9)';
+            ctx.fillRect(x, y - 25, width, 25);
+            
+            ctx.fillStyle = 'white';
+            ctx.font = 'bold 16px Arial';
+            ctx.textAlign = 'left';
+            ctx.fillText(`椅子 ${Math.round(prediction.score * 100)}%`, x + 5, y - 5);
+            
+            // 繪製點擊提示
+            if (incenseCount === 0) {
+                ctx.fillStyle = 'white';
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('點擊此處放置香', x + width/2, y + height/2);
+            }
+        }
+        
+        // 處理畫布點擊
+        function handleCanvasClick(event) {
+            const rect = canvas.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            const y = event.clientY - rect.top;
+            
+            // 檢查是否點擊在椅子上
+            detectedChairs.forEach(chair => {
+                const [chairX, chairY, chairWidth, chairHeight] = chair.bbox;
+                
+                if (x >= chairX && x <= chairX + chairWidth &&
+                    y >= chairY && y <= chairY + chairHeight) {
+                    // 在椅子上放置香
+                    placeIncense(chairX + chairWidth/2, chairY + chairHeight/2, chair);
+                }
+            });
+        }
+        
+        // 放置香
+        function placeIncense(x, y, chair) {
+            // 計算相對位置（用於3D定位）
+            const relativeX = (x / canvas.width - 0.5) * 2;
+            const relativeY = -(y / canvas.height - 0.5) * 2;
+            
+            // 添加香的位置
+            incensePositions.push({
+                x: x,
+                y: y,
+                relativeX: relativeX,
+                relativeY: relativeY,
+                scale: 1,
+                rotation: 0,
+                opacity: 1,
+                chairBbox: chair.bbox
+            });
+            
+            incenseCount++;
+            document.getElementById('incense-count').textContent = incenseCount;
+            
+            // 播放放置音效
+            playPlaceSound();
+            
+            // 顯示放置動畫
+            showPlaceAnimation(x, y);
+            
+            updateStatus(`已放置第 ${incenseCount} 支香`);
+        }
+        
+        // 繪製香
+        function drawIncense() {
+            incensePositions.forEach((incense, index) => {
+                // 繪製香的圖形
+                ctx.save();
+                ctx.translate(incense.x, incense.y);
+                ctx.rotate(incense.rotation);
+                
+                // 香的主體
+                ctx.fillStyle = `rgba(139, 69, 19, ${incense.opacity})`;
+                ctx.fillRect(-3, -30, 6, 40);
+                
+                // 香的頂端（燃燒部分）
+                ctx.fillStyle = `rgba(255, 69, 0, ${incense.opacity})`;
+                ctx.beginPath();
+                ctx.arc(0, -30, 5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // 煙霧效果
+                ctx.strokeStyle = `rgba(200, 200, 200, ${incense.opacity * 0.3})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(0, -30);
+                ctx.quadraticCurveTo(10, -50, 5, -70);
+                ctx.stroke();
+                
+                ctx.restore();
+                
+                // 更新動畫
+                incense.rotation += 0.01;
+                if (incense.rotation > Math.PI * 2) {
+                    incense.rotation = 0;
+                }
+            });
+        }
+        
+        // 顯示放置動畫
+        function showPlaceAnimation(x, y) {
+            const animation = document.createElement('div');
+            animation.style.position = 'absolute';
+            animation.style.left = x + 'px';
+            animation.style.top = y + 'px';
+            animation.style.width = '50px';
+            animation.style.height = '50px';
+            animation.style.background = 'radial-gradient(circle, rgba(255,215,0,0.8) 0%, rgba(255,215,0,0) 70%)';
+            animation.style.borderRadius = '50%';
+            animation.style.transform = 'translate(-50%, -50%)';
+            animation.style.pointerEvents = 'none';
+            animation.style.zIndex = '100';
+            document.body.appendChild(animation);
+            
+            // 動畫效果
+            animation.animate([
+                { transform: 'translate(-50%, -50%) scale(0)', opacity: 1 },
+                { transform: 'translate(-50%, -50%) scale(2)', opacity: 0 }
+            ], {
+                duration: 1000,
+                easing: 'ease-out'
+            }).onfinish = () => {
+                animation.remove();
+            };
+        }
+        
+        // 播放放置音效
+        function playPlaceSound() {
+            const audio = new Audio();
+            const context = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = context.createOscillator();
+            const gainNode = context.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(context.destination);
+            
+            oscillator.frequency.setValueAtTime(880, context.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(440, context.currentTime + 0.2);
+            
+            gainNode.gain.setValueAtTime(0.1, context.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, context.currentTime + 0.2);
+            
+            oscillator.start();
+            oscillator.stop(context.currentTime + 0.2);
+        }
+        
+        // 清除所有香
+        function clearIncense() {
+            incensePositions = [];
+            incenseCount = 0;
+            document.getElementById('incense-count').textContent = '0';
+            updateStatus('已清除所有香');
+        }
+        
+        // 更新狀態
+        function updateStatus(message) {
+            document.getElementById('status').textContent = message;
+        }
+        
+        // 視窗大小調整
+        window.addEventListener('resize', () => {
+            if (video && canvas) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+            }
+        });
+        
+        // 啟動應用
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
