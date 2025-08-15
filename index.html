@@ -2,508 +2,522 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>椅子AR - 香氛體驗</title>
-    
-    <!-- A-Frame AR.js -->
-    <script src="https://aframe.io/releases/1.4.0/aframe.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js/aframe/build/aframe-ar.js"></script>
-    
-    <!-- TensorFlow.js 和 COCO-SSD 模型 -->
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
-    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebXR 四角遊戲</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <style>
         body {
             margin: 0;
+            padding: 0;
+            background: #000;
+            font-family: serif;
             overflow: hidden;
-            font-family: 'Microsoft JhengHei', Arial, sans-serif;
         }
-        
-        #arjs-video {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            z-index: -1;
-        }
-        
-        #canvas-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            z-index: 1;
-        }
-        
-        #info-panel {
-            position: fixed;
+
+        #info {
+            position: absolute;
             top: 10px;
             left: 10px;
-            background: rgba(0, 0, 0, 0.8);
-            color: white;
+            color: #CC0000;
+            font-size: 16px;
+            z-index: 100;
+            background: rgba(0,0,0,0.8);
             padding: 15px;
             border-radius: 10px;
-            font-size: 14px;
-            z-index: 1000;
-            max-width: 300px;
+            border: 2px solid #8B0000;
+            text-shadow: 0 0 10px #8B0000;
         }
-        
-        #status {
-            margin-bottom: 10px;
-            padding: 5px;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 5px;
-        }
-        
-        .control-btn {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            border: none;
-            padding: 10px 20px;
-            margin: 5px;
-            border-radius: 25px;
-            font-size: 16px;
+
+        #startButton {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 20px 40px;
+            font-size: 20px;
+            background: linear-gradient(145deg, #2F0000, #1A0000);
+            color: #CC0000;
+            border: 3px solid #8B0000;
+            border-radius: 15px;
             cursor: pointer;
-            transition: all 0.3s ease;
+            font-family: serif;
+            text-shadow: 0 0 10px #8B0000;
+            box-shadow: 0 0 20px rgba(139, 0, 0, 0.5);
+            z-index: 100;
         }
-        
-        .control-btn:hover {
-            transform: scale(1.05);
-            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+
+        #startButton:hover {
+            background: linear-gradient(145deg, #4A0000, #2F0000);
+            box-shadow: 0 0 30px rgba(139, 0, 0, 0.8);
         }
-        
-        .control-btn:disabled {
+
+        #startButton:disabled {
             opacity: 0.5;
             cursor: not-allowed;
         }
-        
-        #controls {
-            position: fixed;
-            bottom: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            text-align: center;
-            z-index: 1000;
+
+        canvas {
+            display: block;
         }
-        
-        #chair-indicator {
+
+        .warning {
             position: absolute;
-            border: 3px solid #00ff00;
-            background: rgba(0, 255, 0, 0.1);
-            pointer-events: none;
-            transition: all 0.3s ease;
-            display: none;
-        }
-        
-        .detection-label {
-            position: absolute;
-            background: rgba(0, 255, 0, 0.9);
-            color: white;
-            padding: 5px 10px;
-            border-radius: 5px;
-            font-size: 12px;
-            font-weight: bold;
-        }
-        
-        #loading {
-            position: fixed;
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
-            background: rgba(0, 0, 0, 0.9);
-            color: white;
+            color: #CC0000;
+            font-size: 18px;
+            text-align: center;
+            background: rgba(0,0,0,0.9);
             padding: 30px;
             border-radius: 15px;
-            text-align: center;
-            z-index: 2000;
-        }
-        
-        .spinner {
-            border: 3px solid rgba(255, 255, 255, 0.3);
-            border-radius: 50%;
-            border-top: 3px solid white;
-            width: 40px;
-            height: 40px;
-            animation: spin 1s linear infinite;
-            margin: 20px auto;
-        }
-        
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-        
-        #ar-container {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 10;
-        }
-        
-        .incense-counter {
-            background: rgba(139, 69, 19, 0.9);
-            color: white;
-            padding: 10px;
-            border-radius: 10px;
-            margin-top: 10px;
-            text-align: center;
+            border: 2px solid #8B0000;
+            z-index: 100;
         }
     </style>
 </head>
 <body>
-    <div id="loading">
-        <h2>載入中...</h2>
-        <div class="spinner"></div>
-        <p>正在載入物體偵測模型</p>
-    </div>
-    
-    <video id="arjs-video" autoplay playsinline></video>
-    <canvas id="canvas-overlay"></canvas>
-    
-    <div id="chair-indicator"></div>
-    
-    <div id="info-panel">
-        <h3>🪑 椅子AR香氛體驗</h3>
-        <div id="status">初始化中...</div>
-        <div class="instructions">
-            <p>📱 對準椅子</p>
-            <p>👆 點擊綠框放置香</p>
-            <p>🎯 可放置多個香</p>
-        </div>
-        <div class="incense-counter">
-            已放置: <span id="incense-count">0</span> 支香
+    <div id="info">
+        <div>🔴 WebXR 四角遊戲</div>
+        <div id="status">檢查AR支援中...</div>
+        <div id="instructions" style="margin-top: 10px; font-size: 14px;">
+            1. 點擊「開始AR儀式」<br>
+            2. 對準地面找到平面<br>
+            3. 點擊放置香爐<br>
+            4. 走到房間四角插香
         </div>
     </div>
-    
-    <div id="controls">
-        <button class="control-btn" id="startBtn" onclick="startAR()">開始AR體驗</button>
-        <button class="control-btn" id="clearBtn" onclick="clearIncense()" style="display:none;">清除所有香</button>
-    </div>
-    
-    <!-- A-Frame AR場景 -->
-    <div id="ar-container" style="display:none;">
-        <a-scene
-            embedded
-            arjs="sourceType: webcam; debugUIEnabled: false; detectionMode: mono_and_matrix; matrixCodeType: 3x3;"
-            vr-mode-ui="enabled: false"
-            renderer="logarithmicDepthBuffer: true; precision: medium;"
-        >
-            <a-assets>
-                <!-- 香的3D模型定義 -->
-                <a-asset-item id="incense-model">
-                    <!-- 使用程序化生成的香模型 -->
-                </a-asset-item>
-            </a-assets>
-            
-            <a-camera position="0 0 0"></a-camera>
-        </a-scene>
-    </div>
-    
+
+    <button id="startButton" disabled>檢查AR支援中...</button>
+
     <script>
-        let model = null;
-        let video = null;
-        let canvas = null;
-        let ctx = null;
-        let detectedChairs = [];
-        let incensePositions = [];
-        let incenseCount = 0;
-        let isDetecting = false;
-        let arStarted = false;
-        
-        // 初始化
-        async function init() {
-            try {
-                // 載入COCO-SSD模型
-                updateStatus('載入物體偵測模型...');
-                model = await cocoSsd.load();
+        class WebXRFourCornerGame {
+            constructor() {
+                this.scene = null;
+                this.camera = null;
+                this.renderer = null;
+                this.session = null;
+                this.hitTestSource = null;
+                this.referenceSpace = null;
                 
-                // 設置視頻和畫布
-                video = document.getElementById('arjs-video');
-                canvas = document.getElementById('canvas-overlay');
-                ctx = canvas.getContext('2d');
+                this.incenseBurner = null;
+                this.reticle = null;
+                this.incenseSticks = [];
+                this.cornerMarkers = [];
                 
-                // 獲取相機權限
-                updateStatus('請求相機權限...');
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: { 
-                        facingMode: 'environment',
-                        width: { ideal: 1280 },
-                        height: { ideal: 720 }
-                    }
-                });
+                this.gameState = 'placing_burner'; // placing_burner, placing_incense, completed
+                this.incenseCount = 0;
+                this.burnerPlaced = false;
                 
-                video.srcObject = stream;
-                
-                // 等待視頻載入
-                video.onloadedmetadata = () => {
-                    video.play();
-                    canvas.width = video.videoWidth;
-                    canvas.height = video.videoHeight;
-                    updateStatus('準備就緒！點擊開始');
-                    document.getElementById('loading').style.display = 'none';
-                    document.getElementById('startBtn').disabled = false;
-                };
-                
-            } catch (error) {
-                console.error('初始化失敗:', error);
-                updateStatus('錯誤: ' + error.message);
-                document.getElementById('loading').innerHTML = `
-                    <h2>❌ 初始化失敗</h2>
-                    <p>${error.message}</p>
-                    <p>請確保允許相機權限</p>
-                `;
+                this.init();
             }
-        }
-        
-        // 開始AR體驗
-        async function startAR() {
-            if (!model || !video) return;
-            
-            arStarted = true;
-            isDetecting = true;
-            document.getElementById('startBtn').style.display = 'none';
-            document.getElementById('clearBtn').style.display = 'inline-block';
-            updateStatus('正在偵測椅子...');
-            
-            // 開始偵測循環
-            detectObjects();
-            
-            // 添加點擊事件
-            canvas.addEventListener('click', handleCanvasClick);
-        }
-        
-        // 物體偵測
-        async function detectObjects() {
-            if (!isDetecting) return;
-            
-            try {
-                // 執行偵測
-                const predictions = await model.detect(video);
-                
-                // 清除畫布
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
-                
-                // 重置椅子列表
-                detectedChairs = [];
-                
-                // 處理偵測結果
-                predictions.forEach(prediction => {
-                    if (prediction.class === 'chair' && prediction.score > 0.5) {
-                        detectedChairs.push(prediction);
-                        drawChairBox(prediction);
+
+            async init() {
+                this.checkXRSupport();
+                this.setupScene();
+                this.setupEventListeners();
+            }
+
+            async checkXRSupport() {
+                const statusEl = document.getElementById('status');
+                const buttonEl = document.getElementById('startButton');
+
+                if ('xr' in navigator) {
+                    try {
+                        const supported = await navigator.xr.isSessionSupported('immersive-ar');
+                        if (supported) {
+                            statusEl.textContent = '✅ AR已支援！準備開始儀式';
+                            buttonEl.textContent = '開始AR儀式';
+                            buttonEl.disabled = false;
+                            buttonEl.onclick = () => this.startXRSession();
+                        } else {
+                            statusEl.textContent = '❌ 您的裝置不支援WebXR AR';
+                            buttonEl.textContent = '不支援AR';
+                        }
+                    } catch (error) {
+                        statusEl.textContent = '❌ WebXR檢查失敗';
+                        buttonEl.textContent = '檢查失敗';
                     }
-                });
-                
-                // 更新狀態
-                if (detectedChairs.length > 0) {
-                    updateStatus(`偵測到 ${detectedChairs.length} 張椅子`);
                 } else {
-                    updateStatus('搜尋椅子中...');
+                    statusEl.textContent = '❌ 瀏覽器不支援WebXR';
+                    buttonEl.textContent = '不支援WebXR';
+                    
+                    // 顯示替代方案
+                    setTimeout(() => {
+                        if (confirm('您的裝置不支援WebXR，是否要玩普通版四角遊戲？')) {
+                            window.location.href = 'index.html';
+                        }
+                    }, 2000);
                 }
-                
-                // 繪製已放置的香
-                drawIncense();
-                
-            } catch (error) {
-                console.error('偵測錯誤:', error);
             }
-            
-            // 繼續偵測
-            requestAnimationFrame(detectObjects);
-        }
-        
-        // 繪製椅子邊界框
-        function drawChairBox(prediction) {
-            const [x, y, width, height] = prediction.bbox;
-            
-            // 繪製邊框
-            ctx.strokeStyle = '#00ff00';
-            ctx.lineWidth = 3;
-            ctx.strokeRect(x, y, width, height);
-            
-            // 繪製半透明填充
-            ctx.fillStyle = 'rgba(0, 255, 0, 0.1)';
-            ctx.fillRect(x, y, width, height);
-            
-            // 繪製標籤
-            ctx.fillStyle = 'rgba(0, 255, 0, 0.9)';
-            ctx.fillRect(x, y - 25, width, 25);
-            
-            ctx.fillStyle = 'white';
-            ctx.font = 'bold 16px Arial';
-            ctx.textAlign = 'left';
-            ctx.fillText(`椅子 ${Math.round(prediction.score * 100)}%`, x + 5, y - 5);
-            
-            // 繪製點擊提示
-            if (incenseCount === 0) {
-                ctx.fillStyle = 'white';
-                ctx.font = '14px Arial';
-                ctx.textAlign = 'center';
-                ctx.fillText('點擊此處放置香', x + width/2, y + height/2);
-            }
-        }
-        
-        // 處理畫布點擊
-        function handleCanvasClick(event) {
-            const rect = canvas.getBoundingClientRect();
-            const x = event.clientX - rect.left;
-            const y = event.clientY - rect.top;
-            
-            // 檢查是否點擊在椅子上
-            detectedChairs.forEach(chair => {
-                const [chairX, chairY, chairWidth, chairHeight] = chair.bbox;
+
+            setupScene() {
+                // 創建Three.js場景
+                this.scene = new THREE.Scene();
                 
-                if (x >= chairX && x <= chairX + chairWidth &&
-                    y >= chairY && y <= chairY + chairHeight) {
-                    // 在椅子上放置香
-                    placeIncense(chairX + chairWidth/2, chairY + chairHeight/2, chair);
+                // 創建相機
+                this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+                
+                // 創建渲染器
+                this.renderer = new THREE.WebGLRenderer({ 
+                    antialias: true, 
+                    alpha: true 
+                });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.setPixelRatio(window.devicePixelRatio);
+                this.renderer.xr.enabled = true;
+                document.body.appendChild(this.renderer.domElement);
+
+                // 添加光源
+                const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+                this.scene.add(ambientLight);
+                
+                const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+                directionalLight.position.set(0, 6, 0);
+                this.scene.add(directionalLight);
+
+                // 創建瞄準器（放置指示器）
+                this.createReticle();
+                
+                // 創建香爐
+                this.createIncenseBurner();
+            }
+
+            createReticle() {
+                const geometry = new THREE.RingGeometry(0.15, 0.2, 32).rotateX(-Math.PI / 2);
+                const material = new THREE.MeshBasicMaterial({ 
+                    color: 0x8B0000,
+                    transparent: true,
+                    opacity: 0.8
+                });
+                this.reticle = new THREE.Mesh(geometry, material);
+                this.reticle.matrixAutoUpdate = false;
+                this.reticle.visible = false;
+                this.scene.add(this.reticle);
+            }
+
+            createIncenseBurner() {
+                const group = new THREE.Group();
+                
+                // 香爐主體
+                const burnerGeometry = new THREE.CylinderGeometry(0.15, 0.2, 0.1, 16);
+                const burnerMaterial = new THREE.MeshPhongMaterial({ 
+                    color: 0x2F2F2F,
+                    metalness: 0.8,
+                    roughness: 0.2
+                });
+                const burner = new THREE.Mesh(burnerGeometry, burnerMaterial);
+                burner.position.y = 0.05;
+                group.add(burner);
+
+                // 香爐腳
+                for (let i = 0; i < 3; i++) {
+                    const footGeometry = new THREE.SphereGeometry(0.03, 8, 8);
+                    const footMaterial = new THREE.MeshPhongMaterial({ color: 0x1A1A1A });
+                    const foot = new THREE.Mesh(footGeometry, footMaterial);
+                    const angle = (i * Math.PI * 2) / 3;
+                    foot.position.x = Math.cos(angle) * 0.15;
+                    foot.position.z = Math.sin(angle) * 0.15;
+                    foot.position.y = -0.02;
+                    group.add(foot);
                 }
-            });
-        }
-        
-        // 放置香
-        function placeIncense(x, y, chair) {
-            // 計算相對位置（用於3D定位）
-            const relativeX = (x / canvas.width - 0.5) * 2;
-            const relativeY = -(y / canvas.height - 0.5) * 2;
-            
-            // 添加香的位置
-            incensePositions.push({
-                x: x,
-                y: y,
-                relativeX: relativeX,
-                relativeY: relativeY,
-                scale: 1,
-                rotation: 0,
-                opacity: 1,
-                chairBbox: chair.bbox
-            });
-            
-            incenseCount++;
-            document.getElementById('incense-count').textContent = incenseCount;
-            
-            // 播放放置音效
-            playPlaceSound();
-            
-            // 顯示放置動畫
-            showPlaceAnimation(x, y);
-            
-            updateStatus(`已放置第 ${incenseCount} 支香`);
-        }
-        
-        // 繪製香
-        function drawIncense() {
-            incensePositions.forEach((incense, index) => {
-                // 繪製香的圖形
-                ctx.save();
-                ctx.translate(incense.x, incense.y);
-                ctx.rotate(incense.rotation);
-                
-                // 香的主體
-                ctx.fillStyle = `rgba(139, 69, 19, ${incense.opacity})`;
-                ctx.fillRect(-3, -30, 6, 40);
-                
-                // 香的頂端（燃燒部分）
-                ctx.fillStyle = `rgba(255, 69, 0, ${incense.opacity})`;
-                ctx.beginPath();
-                ctx.arc(0, -30, 5, 0, Math.PI * 2);
-                ctx.fill();
-                
-                // 煙霧效果
-                ctx.strokeStyle = `rgba(200, 200, 200, ${incense.opacity * 0.3})`;
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.moveTo(0, -30);
-                ctx.quadraticCurveTo(10, -50, 5, -70);
-                ctx.stroke();
-                
-                ctx.restore();
-                
-                // 更新動畫
-                incense.rotation += 0.01;
-                if (incense.rotation > Math.PI * 2) {
-                    incense.rotation = 0;
-                }
-            });
-        }
-        
-        // 顯示放置動畫
-        function showPlaceAnimation(x, y) {
-            const animation = document.createElement('div');
-            animation.style.position = 'absolute';
-            animation.style.left = x + 'px';
-            animation.style.top = y + 'px';
-            animation.style.width = '50px';
-            animation.style.height = '50px';
-            animation.style.background = 'radial-gradient(circle, rgba(255,215,0,0.8) 0%, rgba(255,215,0,0) 70%)';
-            animation.style.borderRadius = '50%';
-            animation.style.transform = 'translate(-50%, -50%)';
-            animation.style.pointerEvents = 'none';
-            animation.style.zIndex = '100';
-            document.body.appendChild(animation);
-            
-            // 動畫效果
-            animation.animate([
-                { transform: 'translate(-50%, -50%) scale(0)', opacity: 1 },
-                { transform: 'translate(-50%, -50%) scale(2)', opacity: 0 }
-            ], {
-                duration: 1000,
-                easing: 'ease-out'
-            }).onfinish = () => {
-                animation.remove();
-            };
-        }
-        
-        // 播放放置音效
-        function playPlaceSound() {
-            const audio = new Audio();
-            const context = new (window.AudioContext || window.webkitAudioContext)();
-            const oscillator = context.createOscillator();
-            const gainNode = context.createGain();
-            
-            oscillator.connect(gainNode);
-            gainNode.connect(context.destination);
-            
-            oscillator.frequency.setValueAtTime(880, context.currentTime);
-            oscillator.frequency.exponentialRampToValueAtTime(440, context.currentTime + 0.2);
-            
-            gainNode.gain.setValueAtTime(0.1, context.currentTime);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, context.currentTime + 0.2);
-            
-            oscillator.start();
-            oscillator.stop(context.currentTime + 0.2);
-        }
-        
-        // 清除所有香
-        function clearIncense() {
-            incensePositions = [];
-            incenseCount = 0;
-            document.getElementById('incense-count').textContent = '0';
-            updateStatus('已清除所有香');
-        }
-        
-        // 更新狀態
-        function updateStatus(message) {
-            document.getElementById('status').textContent = message;
-        }
-        
-        // 視窗大小調整
-        window.addEventListener('resize', () => {
-            if (video && canvas) {
-                canvas.width = video.videoWidth;
-                canvas.height = video.videoHeight;
+
+                // 詛咒符文（在香爐上方漂浮）
+                const runeGeometry = new THREE.PlaneGeometry(0.05, 0.05);
+                const runeMaterial = new THREE.MeshBasicMaterial({ 
+                    color: 0x8B0000,
+                    transparent: true,
+                    opacity: 0.8
+                });
+                const rune = new THREE.Mesh(runeGeometry, runeMaterial);
+                rune.position.y = 0.15;
+                rune.lookAt(0, 1, 0);
+                group.add(rune);
+
+                this.incenseBurner = group;
+                this.incenseBurner.visible = false;
+                this.scene.add(this.incenseBurner);
             }
+
+            createIncenseStick(position) {
+                const group = new THREE.Group();
+                
+                // 香棒
+                const stickGeometry = new THREE.CylinderGeometry(0.003, 0.003, 0.08, 8);
+                const stickMaterial = new THREE.MeshPhongMaterial({ color: 0x2F1B14 });
+                const stick = new THREE.Mesh(stickGeometry, stickMaterial);
+                stick.position.y = 0.04;
+                group.add(stick);
+
+                // 火光
+                const glowGeometry = new THREE.SphereGeometry(0.01, 8, 8);
+                const glowMaterial = new THREE.MeshBasicMaterial({ 
+                    color: 0x8B0000,
+                    transparent: true,
+                    opacity: 0.9
+                });
+                const glow = new THREE.Mesh(glowGeometry, glowMaterial);
+                glow.position.y = 0.08;
+                group.add(glow);
+
+                group.position.copy(position);
+                this.scene.add(group);
+                this.incenseSticks.push(group);
+
+                // 添加到香爐中
+                if (this.incenseBurner) {
+                    const localPosition = new THREE.Vector3();
+                    this.incenseBurner.worldToLocal(localPosition.copy(position));
+                    localPosition.y = 0.1;
+                    
+                    const localStick = group.clone();
+                    localStick.position.copy(localPosition);
+                    this.incenseBurner.add(localStick);
+                }
+
+                return group;
+            }
+
+            createCornerMarker(position, text) {
+                const group = new THREE.Group();
+                
+                // 陰暗的背景面板
+                const panelGeometry = new THREE.PlaneGeometry(0.3, 0.3);
+                const panelMaterial = new THREE.MeshBasicMaterial({ 
+                    color: 0x140000,
+                    transparent: true,
+                    opacity: 0.9
+                });
+                const panel = new THREE.Mesh(panelGeometry, panelMaterial);
+                group.add(panel);
+
+                // 邊框
+                const borderGeometry = new THREE.EdgesGeometry(panelGeometry);
+                const borderMaterial = new THREE.LineBasicMaterial({ color: 0x8B0000 });
+                const border = new THREE.LineSegments(borderGeometry, borderMaterial);
+                group.add(border);
+
+                group.position.copy(position);
+                group.position.y += 1; // 懸浮在空中
+                group.lookAt(this.camera.position);
+                
+                this.scene.add(group);
+                this.cornerMarkers.push(group);
+                
+                return group;
+            }
+
+            setupEventListeners() {
+                window.addEventListener('resize', () => {
+                    this.camera.aspect = window.innerWidth / window.innerHeight;
+                    this.camera.updateProjectionMatrix();
+                    this.renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                // 點擊事件（用於放置物件）
+                this.renderer.domElement.addEventListener('click', (event) => {
+                    if (this.session) {
+                        this.onSelect();
+                    }
+                });
+            }
+
+            async startXRSession() {
+                try {
+                    this.session = await navigator.xr.requestSession('immersive-ar', {
+                        requiredFeatures: ['hit-test']
+                    });
+
+                    await this.renderer.xr.setSession(this.session);
+                    
+                    // 獲取參考空間
+                    this.referenceSpace = await this.session.requestReferenceSpace('local-floor');
+                    
+                    // 設置hit test
+                    const viewerSpace = await this.session.requestReferenceSpace('viewer');
+                    this.hitTestSource = await this.session.requestHitTestSource({ space: viewerSpace });
+
+                    this.session.addEventListener('end', () => {
+                        this.onXRSessionEnd();
+                    });
+
+                    // 隱藏UI元素
+                    document.getElementById('info').style.display = 'none';
+                    document.getElementById('startButton').style.display = 'none';
+
+                    // 開始渲染循環
+                    this.renderer.setAnimationLoop((timestamp, frame) => {
+                        this.render(timestamp, frame);
+                    });
+
+                } catch (error) {
+                    console.error('無法啟動AR會話:', error);
+                    alert('AR啟動失敗: ' + error.message);
+                }
+            }
+
+            render(timestamp, frame) {
+                if (frame && this.hitTestSource) {
+                    const hitTestResults = frame.getHitTestResults(this.hitTestSource);
+                    
+                    if (hitTestResults.length > 0) {
+                        const hit = hitTestResults[0];
+                        this.reticle.visible = true;
+                        this.reticle.matrix.fromArray(hit.getPose(this.referenceSpace).transform.matrix);
+                    } else {
+                        this.reticle.visible = false;
+                    }
+                }
+
+                this.renderer.render(this.scene, this.camera);
+            }
+
+            onSelect() {
+                if (this.reticle.visible) {
+                    if (this.gameState === 'placing_burner' && !this.burnerPlaced) {
+                        // 放置香爐
+                        this.incenseBurner.position.setFromMatrixPosition(this.reticle.matrix);
+                        this.incenseBurner.visible = true;
+                        this.burnerPlaced = true;
+                        this.gameState = 'placing_incense';
+                        
+                        this.showMessage('香爐已放置！現在走到房間四個角落插香');
+                        
+                    } else if (this.gameState === 'placing_incense' && this.incenseCount < 4) {
+                        // 插香
+                        const position = new THREE.Vector3();
+                        position.setFromMatrixPosition(this.reticle.matrix);
+                        
+                        this.createIncenseStick(position);
+                        this.createCornerMarker(position, `第${this.incenseCount + 1}根香`);
+                        
+                        this.incenseCount++;
+                        this.playInsertSound();
+                        
+                        if (this.incenseCount === 4) {
+                            this.gameState = 'completed';
+                            this.showMessage('儀式完成……你確定嗎？');
+                            
+                            setTimeout(() => {
+                                this.startFinalRitual();
+                            }, 3000);
+                        } else {
+                            this.showMessage(`已插第${this.incenseCount}根香，還需要${4 - this.incenseCount}根`);
+                        }
+                    }
+                }
+            }
+
+            startFinalRitual() {
+                // 最終恐怖儀式
+                this.showMessage('黑暗降臨...');
+                
+                // 讓所有香的火光變大變紅
+                this.incenseSticks.forEach((stick, index) => {
+                    setTimeout(() => {
+                        const glow = stick.children[1]; // 火光
+                        if (glow) {
+                            glow.scale.set(3, 3, 3);
+                            glow.material.color.setHex(0xFF0000);
+                        }
+                    }, index * 500);
+                });
+
+                // 播放尖叫聲並顯示最終訊息
+                setTimeout(() => {
+                    this.playScreamSound();
+                    this.showMessage('你失敗了...');
+                    
+                    // 3秒後結束AR會話
+                    setTimeout(() => {
+                        if (this.session) {
+                            this.session.end();
+                        }
+                    }, 3000);
+                }, 2000);
+            }
+
+            showMessage(text) {
+                // 在AR空間中顯示訊息
+                console.log(text);
+                
+                // 也可以用語音合成
+                if ('speechSynthesis' in window) {
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.lang = 'zh-TW';
+                    utterance.rate = 0.8;
+                    speechSynthesis.speak(utterance);
+                }
+            }
+
+            playInsertSound() {
+                // Web Audio API生成插香音效
+                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                
+                oscillator.frequency.setValueAtTime(200, audioContext.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(800, audioContext.currentTime + 0.5);
+                
+                gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
+                
+                oscillator.start();
+                oscillator.stop(audioContext.currentTime + 0.5);
+            }
+
+            playScreamSound() {
+                // Web Audio API生成尖叫音效
+                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                
+                oscillator.frequency.setValueAtTime(800, audioContext.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(1200, audioContext.currentTime + 1);
+                
+                gainNode.gain.setValueAtTime(0.2, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 1);
+                
+                oscillator.start();
+                oscillator.stop(audioContext.currentTime + 1);
+            }
+
+            onXRSessionEnd() {
+                this.session = null;
+                this.hitTestSource = null;
+                
+                // 重新顯示UI
+                document.getElementById('info').style.display = 'block';
+                document.getElementById('startButton').style.display = 'block';
+                document.getElementById('startButton').textContent = '重新開始AR儀式';
+                
+                // 重置遊戲狀態
+                this.gameState = 'placing_burner';
+                this.incenseCount = 0;
+                this.burnerPlaced = false;
+                
+                // 清理場景
+                this.incenseSticks.forEach(stick => this.scene.remove(stick));
+                this.cornerMarkers.forEach(marker => this.scene.remove(marker));
+                this.incenseSticks = [];
+                this.cornerMarkers = [];
+                
+                if (this.incenseBurner) {
+                    this.incenseBurner.visible = false;
+                }
+            }
+        }
+
+        // 啟動遊戲
+        window.addEventListener('load', () => {
+            new WebXRFourCornerGame();
         });
-        
-        // 啟動應用
-        window.addEventListener('load', init);
     </script>
 </body>
 </html>
